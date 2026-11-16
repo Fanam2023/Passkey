@@ -1,0 +1,12 @@
+# HTTPS in front of PasskeyHub. Caddy gets and renews the Let's Encrypt
+# certificate for PASSKEYHUB_DOMAIN by itself; DNS must already point here.
+{$PASSKEYHUB_DOMAIN} {
+	encode gzip
+	reverse_proxy passkeyhub:8100
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}

@@ -1,0 +1,16 @@
+{
+  "name": "passkeyhub-express-exchange-example",
+  "private": true,
+  "description": "Passkey exchange route for Express backends, plus a local stand-in server",
+  "scripts": {
+    "standin": "node standin-server.js",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@fanam/passkeyhub-node": "file:../../sdk/node",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jose": "^5.9.6"
+  }
+}

@@ -1,0 +1,84 @@
+# PasskeyHub service on one machine (an Azure VM, or Docker Desktop for a local
+# rehearsal). Settings come from .env next to this file (copy .env.example).
+#
+# Profiles, chosen with COMPOSE_PROFILES in .env:
+#   local-db  PostgreSQL in a container. Leave it off when using Azure Database
+#             for PostgreSQL, and point PASSKEYHUB_DATABASE_URL at it instead.
+#   https     Caddy in front, with an automatic Let's Encrypt certificate for
+#             PASSKEYHUB_DOMAIN. Needs ports 80 and 443 open and DNS in place.
+#
+# Full walk-through: DEPLOY_AZURE_VM.md
+
+name: passkeyhub
+
+services:
+  passkeyhub:
+    build: ../service
+    image: passkeyhub-service:1.0.0
+    restart: unless-stopped
+    environment:
+      PASSKEYHUB_ENV: production
+      PASSKEYHUB_DATABASE_URL: ${PASSKEYHUB_DATABASE_URL:?set PASSKEYHUB_DATABASE_URL in .env}
+      PASSKEYHUB_ISSUER: ${PASSKEYHUB_ISSUER:?set PASSKEYHUB_ISSUER in .env}
+      PASSKEYHUB_SIGNING_KEY_FILE: /run/secrets/passkeyhub-signing-key.pem
+      # Record the browser's IP (not Caddy's) in the audit log.
+      FORWARDED_ALLOW_IPS: "*"
+    secrets:
+      - passkeyhub-signing-key.pem
+    # Only reachable from this machine. Public traffic comes in through Caddy.
+    ports:
+      - "127.0.0.1:${PASSKEYHUB_PORT:-8100}:8100"
+    # Lets the service call an app API running on the same machine
+    # (e.g. --introspection-url http://host.docker.internal:8001/temp/whoami).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: postgres:16
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: passkeyhub
+      POSTGRES_USER: passkeyhub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U passkeyhub -d passkeyhub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      PASSKEYHUB_DOMAIN: ${PASSKEYHUB_DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - passkeyhub
+
+secrets:
+  passkeyhub-signing-key.pem:
+    file: ./secrets/signing-key.pem
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

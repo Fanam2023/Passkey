@@ -1,0 +1,264 @@
+/* ==========================================================================
+   @fanam/passkeyhub - styles
+   Theme: override any --pk-* variable in the host app, e.g.
+     :root { --pk-primary: #0f766e; --pk-radius: 8px; --pk-font: "Inter", sans-serif; }
+   By default the components use the host app's own font.
+   ========================================================================== */
+:root {
+  --pk-font: inherit;
+  --pk-primary: #4f46e5;
+  --pk-primary-hover: #4338ca;
+  --pk-primary-soft: #eef2ff;
+  --pk-on-primary: #ffffff;
+  --pk-text: #0f172a;
+  --pk-text-muted: #64748b;
+  --pk-surface: #ffffff;
+  --pk-surface-alt: #f8fafc;
+  --pk-border: #e2e8f0;
+  --pk-success: #166534;
+  --pk-success-bg: #dcfce7;
+  --pk-danger: #b91c1c;
+  --pk-danger-bg: #fee2e2;
+  --pk-info: #075985;
+  --pk-info-bg: #e0f2fe;
+  --pk-radius: 12px;
+  --pk-radius-sm: 8px;
+  --pk-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --pk-overlay: rgba(15, 23, 42, 0.45);
+  --pk-focus: 0 0 0 3px rgba(79, 70, 229, 0.35);
+}
+
+/* ---------- shared ---------- */
+.pk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.65rem 1.1rem;
+  border-radius: var(--pk-radius-sm);
+  border: 1px solid transparent;
+  font-family: var(--pk-font);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.pk-btn:focus-visible { outline: none; box-shadow: var(--pk-focus); }
+.pk-btn:active:not(:disabled) { transform: scale(0.98); }
+.pk-btn:disabled { cursor: not-allowed; opacity: 0.55; }
+.pk-btn-block { width: 100%; }
+.pk-btn-primary { background: var(--pk-primary); color: var(--pk-on-primary); }
+.pk-btn-primary:hover:not(:disabled) { background: var(--pk-primary-hover); }
+.pk-btn-outline { background: var(--pk-surface); color: var(--pk-text); border-color: var(--pk-border); }
+.pk-btn-outline:hover:not(:disabled) { background: var(--pk-surface-alt); }
+.pk-btn-ghost { background: transparent; color: var(--pk-text-muted); }
+.pk-btn-ghost:hover:not(:disabled) { background: var(--pk-surface-alt); color: var(--pk-text); }
+.pk-btn-danger { background: transparent; color: var(--pk-danger); border-color: var(--pk-border); }
+.pk-btn-danger:hover:not(:disabled) { background: var(--pk-danger-bg); border-color: var(--pk-danger-bg); }
+.pk-btn-sm { min-height: 34px; padding: 0.4rem 0.75rem; font-size: 0.85rem; }
+
+.pk-spinner {
+  width: 16px; height: 16px;
+  border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%;
+  animation: pk-spin 0.7s linear infinite;
+}
+@keyframes pk-spin { to { transform: rotate(360deg); } }
+
+.pk-alert {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--pk-radius-sm);
+  font-family: var(--pk-font);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: left;
+}
+.pk-alert-error { background: var(--pk-danger-bg); color: var(--pk-danger); }
+.pk-alert-success { background: var(--pk-success-bg); color: var(--pk-success); }
+.pk-alert-info { background: var(--pk-info-bg); color: var(--pk-info); }
+
+.pk-icon-circle {
+  width: 56px; height: 56px;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--pk-primary-soft);
+  color: var(--pk-primary);
+}
+
+/* ---------- divider ("or") ---------- */
+.pk-divider {
+  display: flex; align-items: center; gap: 0.75rem;
+  margin: 1rem 0;
+  font-family: var(--pk-font); font-size: 0.8rem; color: var(--pk-text-muted);
+}
+.pk-divider::before, .pk-divider::after { content: ""; flex: 1; height: 1px; background: var(--pk-border); }
+
+/* ---------- post-login prompt (modal) ---------- */
+.pk-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  padding: 1rem;
+  background: var(--pk-overlay);
+  animation: pk-fade 0.15s ease;
+}
+.pk-modal {
+  position: relative;
+  width: 100%; max-width: 420px;
+  padding: 2rem 1.75rem 1.5rem;
+  border-radius: var(--pk-radius);
+  background: var(--pk-surface);
+  box-shadow: var(--pk-shadow);
+  font-family: var(--pk-font);
+  text-align: center;
+  animation: pk-pop 0.18s ease;
+}
+.pk-modal-inline { animation: none; }
+.pk-modal h2 { margin: 0 0 0.4rem; font-size: 1.25rem; font-weight: 700; color: var(--pk-text); }
+.pk-modal p.pk-lead { margin: 0 0 1.25rem; font-size: 0.92rem; color: var(--pk-text-muted); line-height: 1.5; }
+.pk-close {
+  position: absolute; top: 0.6rem; right: 0.6rem;
+  width: 34px; height: 34px;
+  display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%;
+  background: transparent; color: var(--pk-text-muted); cursor: pointer;
+}
+.pk-close:hover { background: var(--pk-surface-alt); color: var(--pk-text); }
+.pk-close:focus-visible { outline: none; box-shadow: var(--pk-focus); }
+.pk-benefits { list-style: none; margin: 0 0 1.5rem; padding: 0; text-align: left; }
+.pk-benefits li {
+  display: flex; align-items: flex-start; gap: 0.6rem;
+  padding: 0.45rem 0;
+  font-size: 0.9rem; color: var(--pk-text); line-height: 1.4;
+}
+.pk-benefits svg { flex: none; margin-top: 1px; color: var(--pk-success); }
+.pk-modal-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+.pk-check {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  margin-top: 0.9rem;
+  font-size: 0.82rem; color: var(--pk-text-muted); cursor: pointer;
+}
+.pk-check input { width: 16px; height: 16px; accent-color: var(--pk-primary); }
+@keyframes pk-fade { from { opacity: 0; } }
+@keyframes pk-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* ---------- manage passkeys ---------- */
+.pk-manage {
+  width: 100%;
+  font-family: var(--pk-font);
+  color: var(--pk-text);
+  background: var(--pk-surface);
+  border: 1px solid var(--pk-border);
+  border-radius: var(--pk-radius);
+}
+.pk-manage-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  padding: 1.25rem 1.25rem 1rem;
+  border-bottom: 1px solid var(--pk-border);
+}
+.pk-manage-head h3 { margin: 0 0 0.25rem; font-size: 1.05rem; font-weight: 700; }
+.pk-manage-head p { margin: 0; font-size: 0.85rem; color: var(--pk-text-muted); max-width: 44ch; line-height: 1.45; }
+.pk-list { list-style: none; margin: 0; padding: 0; }
+.pk-item {
+  display: flex; align-items: center; gap: 0.9rem;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid var(--pk-border);
+}
+.pk-item:last-child { border-bottom: none; }
+.pk-item-icon {
+  flex: none; width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--pk-radius-sm);
+  background: var(--pk-primary-soft); color: var(--pk-primary);
+}
+.pk-item-body { flex: 1; min-width: 0; }
+.pk-item-title { margin: 0; font-size: 0.92rem; font-weight: 600; }
+.pk-item-meta {
+  margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--pk-text-muted);
+  overflow-wrap: anywhere; line-height: 1.4;
+}
+.pk-item-actions { display: flex; gap: 0.4rem; flex: none; }
+.pk-empty { padding: 2rem 1.25rem; text-align: center; font-size: 0.9rem; color: var(--pk-text-muted); }
+.pk-manage-foot { padding: 0 1.25rem 1rem; }
+.pk-skeleton { height: 14px; border-radius: 6px; background: var(--pk-surface-alt); margin: 0.35rem 0; }
+@media (max-width: 480px) {
+  .pk-manage-head, .pk-item { padding-left: 1rem; padding-right: 1rem; }
+  .pk-item { gap: 0.7rem; }
+  .pk-item-icon { width: 34px; height: 34px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-overlay, .pk-modal, .pk-spinner { animation: none; }
+}
+
+/* ==========================================================================
+   <Passkey /> card (v2.0 look, now theme-aware)
+   ========================================================================== */
+.passkey-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 2.5rem 2rem;
+  border-radius: 16px;
+  background: var(--pk-surface);
+  box-shadow: var(--pk-shadow);
+  text-align: center;
+  font-family: var(--pk-font);
+}
+.passkey-icon {
+  width: 56px; height: 56px;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--pk-primary-soft);
+  color: var(--pk-primary);
+}
+.passkey-title { margin: 0 0 0.35rem; font-size: 1.25rem; font-weight: 600; color: var(--pk-text); }
+.passkey-subtitle { margin: 0 0 1.75rem; font-size: 0.875rem; color: var(--pk-text-muted); }
+.passkey-actions { display: flex; justify-content: center; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem; }
+.passkey-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  border: none;
+  font-family: var(--pk-font);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease, opacity 0.12s ease;
+}
+.passkey-btn:active:not(:disabled) { transform: scale(0.97); }
+.passkey-btn:disabled { cursor: not-allowed; opacity: 0.5; }
+.passkey-btn:focus-visible { outline: none; box-shadow: var(--pk-focus); }
+.passkey-btn-primary { background: var(--pk-primary); color: var(--pk-on-primary); }
+.passkey-btn-primary:hover:not(:disabled) { background: var(--pk-primary-hover); }
+.passkey-btn-secondary { background: var(--pk-primary-soft); color: var(--pk-primary-hover); }
+.passkey-status { display: flex; flex-direction: column; gap: 0.4rem; }
+.passkey-status-line { margin: 0; font-size: 0.8rem; }
+.passkey-badge {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600;
+}
+.passkey-badge-success { background: var(--pk-success-bg); color: var(--pk-success); }
+.passkey-badge-error { background: var(--pk-danger-bg); color: var(--pk-danger); }
+.passkey-badge-info { background: var(--pk-info-bg); color: var(--pk-info); }
+
+/* --------------------------------------------------------------------------
+   Host-app safety: apps often style bare elements globally
+   (e.g. `span { font-size: 10px }`). Keep text inside PasskeyHub
+   components at the component's own size and font.
+   -------------------------------------------------------------------------- */
+.pk-btn span:not(.pk-spinner),
+.pk-modal span,
+.pk-manage span:not(.pk-item-icon),
+.pk-alert span,
+.passkey-card span:not(.passkey-badge) {
+  font-size: inherit;
+  font-family: inherit;
+  line-height: inherit;
+}

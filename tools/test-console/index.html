@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PasskeyHub Test Console</title>
+<style>
+  :root { --bg:#f5f7f6; --card:#fff; --ink:#16211d; --muted:#5a6762; --line:#d9e0dc; --accent:#0e6b5a; --ok:#2c6e3f; --bad:#a3312a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px 16px 48px; }
+  main { max-width: 860px; margin: 0 auto; display: grid; gap: 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .status { font-size: 13px; margin-top: 8px; color: var(--muted); }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
+  pre { background: #0f1714; color: #d7e5df; padding: 12px; border-radius: 6px; overflow-x: auto; font: 12.5px/1.5 ui-monospace, Consolas, monospace; max-height: 320px; margin: 10px 0 0; white-space: pre-wrap; word-break: break-word; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PasskeyHub Test Console</h1>
+    <p class="sub">Sign in to an app with its real account, then create and use a passkey through PasskeyHub. Nothing is stored by this page; the token stays in memory.</p>
+  </header>
+
+  <section>
+    <h2>1. Settings</h2>
+    <div class="grid">
+      <label>App preset
+        <select id="preset">
+          <option value="fanam-admin">Fanam Admin (email + password)</option>
+          <option value="fanam-pay">Fanam Pay (phone + PIN)</option>
+          <option value="fanam-admin-local">Fanam Admin - local backend :3333</option>
+          <option value="fanam-pay-local">Fanam Pay - local backend :3333</option>
+          <option value="token">Any app (paste a token)</option>
+        </select>
+      </label>
+      <label>PasskeyHub URL <input id="serviceUrl" value="http://localhost:8100"></label>
+      <label>PasskeyHub app key <input id="appKey" value="fanam-admin"></label>
+      <label>App API base <input id="apiBase" value="https://staging.fanam-pay.fanamdigital.com/api"></label>
+      <label>Exchange endpoint (app backend) <input id="exchangeUrl" value="http://localhost:4100/api/auth/passkey/admin-exchange"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Sign in to the app (normal login)</h2>
+    <div class="grid" id="loginAdmin">
+      <label>Admin e-mail <input id="email" type="email" autocomplete="off"></label>
+      <label>Password <input id="password" type="password" autocomplete="off"></label>
+    </div>
+    <div class="grid" id="loginPay" hidden>
+      <label>Phone number <input id="phone" inputmode="numeric" autocomplete="off"></label>
+      <label>6-digit PIN <input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <div class="grid" id="loginToken" hidden>
+      <label>Access token <input id="token" autocomplete="off"></label>
+    </div>
+    <div class="row">
+      <button id="btnLogin">Sign in</button>
+      <button id="btnMe" class="secondary" disabled>Who am I</button>
+    </div>
+    <div class="status" id="loginStatus">Not signed in.</div>
+  </section>
+
+  <section>
+    <h2>3. Passkeys (PasskeyHub)</h2>
+    <div class="row">
+      <button id="btnRegister" disabled>Create a passkey</button>
+      <button id="btnList" class="secondary" disabled>List my passkeys</button>
+      <button id="btnSignIn">Sign in with a passkey</button>
+      <button id="btnExchange" class="secondary" disabled>Exchange with app backend</button>
+    </div>
+    <div class="status" id="pkStatus">Sign in first to create a passkey. Passkey sign-in works without signing in.</div>
+    <table id="credTable" hidden>
+      <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log">Ready.</pre>
+  </section>
+</main>
+
+<script src="vendor/simplewebauthn-browser.umd.min.js"></script>
+<script>
+  const { startRegistration, startAuthentication } = SimpleWebAuthnBrowser;
+  const $ = (id) => document.getElementById(id);
+  const STAGING = "https://staging.fanam-pay.fanamdigital.com/api", LOCAL = "http://localhost:3333/api";
+  const PRESETS = {
+    "fanam-admin": { appKey: "fanam-admin", login: "/auth/sso-admin-login", me: "/sso-admin/admin-me", form: "loginAdmin",
+                     api: STAGING, exchange: "http://localhost:4100/api/auth/passkey/admin-exchange" },
+    "fanam-pay":   { appKey: "fanam-pay",   login: "/auth/login",           me: "/user/me",           form: "loginPay",
+                     api: STAGING, exchange: "http://localhost:4100/api/auth/passkey/exchange" },
+    "fanam-admin-local": { appKey: "fanam-admin-local", login: "/auth/sso-admin-login", me: "/sso-admin/admin-me", form: "loginAdmin",
+                     api: LOCAL, exchange: LOCAL + "/auth/passkey/admin-exchange" },
+    "fanam-pay-local":   { appKey: "fanam-pay-local",   login: "/auth/login",           me: "/user/me",           form: "loginPay",
+                     api: LOCAL, exchange: LOCAL + "/auth/passkey/exchange" },
+    "token":       { appKey: "",            login: null,                    me: null,                 form: "loginToken", exchange: "" },
+  };
+  let token = null;
+
+  function log(title, data) {
+    const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    $("log").textContent = `[${new Date().toLocaleTimeString()}] ${title}\n${text}\n\n` + $("log").textContent;
+  }
+  function status(id, text, kind) { $(id).textContent = text; $(id).className = "status " + (kind || ""); }
+  const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+  const svc = () => `${$("serviceUrl").value.replace(/\/+$/, "")}/v1/apps/${encodeURIComponent($("appKey").value)}`;
+  const api = () => $("apiBase").value.replace(/\/+$/, "");
+  function decodeJwt(jwt) {
+    const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(decodeURIComponent(escape(atob(part + "===".slice((part.length + 3) % 4)))));
+  }
+  async function call(url, { method = "GET", body, auth = false } = {}) {
+    const headers = { "Content-Type": "application/json" };
+    if (auth) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    let data = null;
+    try { data = await res.json(); } catch { /* empty body */ }
+    if (!res.ok) {
+      const d = data && data.detail;
+      const message = (d && (d.message || d)) || (data && data.message) || res.statusText;
+      const err = new Error(`${res.status} ${typeof message === "string" ? message : JSON.stringify(message)}`);
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+  function setSignedIn(on) {
+    $("btnMe").disabled = !on || !PRESETS[$("preset").value].me;
+    $("btnRegister").disabled = !on;
+    $("btnList").disabled = !on;
+  }
+
+  $("preset").addEventListener("change", () => {
+    const p = PRESETS[$("preset").value];
+    for (const f of ["loginAdmin", "loginPay", "loginToken"]) $(f).hidden = f !== p.form;
+    if (p.appKey) $("appKey").value = p.appKey;
+    if (p.api) $("apiBase").value = p.api;
+    $("exchangeUrl").value = p.exchange;
+    token = null; setSignedIn(false); status("loginStatus", "Not signed in.");
+  });
+
+  $("btnLogin").addEventListener("click", async () => {
+    const p = PRESETS[$("preset").value];
+    try {
+      if (!p.login) {
+        token = $("token").value.trim();
+        if (!token) throw new Error("Paste an access token first");
+      } else {
+        const body = p.form === "loginAdmin"
+          ? { email: $("email").value.trim(), password: b64($("password").value) }
+          : { phone_no: $("phone").value.trim(), pin: b64($("pin").value) };
+        const data = await call(api() + p.login, { method: "POST", body });
+        token = data && data.result && data.result.access_token;
+        if (!token) throw new Error("Login response had no access_token");
+        log("App login OK", { status_code: data.status_code, message: data.message, access_token: token.slice(0, 16) + "..." });
+      }
+      setSignedIn(true);
+      status("loginStatus", "Signed in to the app.", "ok");
+    } catch (e) {
+      token = null; setSignedIn(false);
+      status("loginStatus", "Sign-in failed: " + e.message, "bad"); log("App login failed", e.data || e.message);
+    }
+  });
+
+  $("btnMe").addEventListener("click", async () => {
+    try { log("Who am I (" + PRESETS[$("preset").value].me + ")", await call(api() + PRESETS[$("preset").value].me, { auth: true })); }
+    catch (e) { log("Who am I failed", e.data || e.message); }
+  });
+
+  $("btnRegister").addEventListener("click", async () => {
+    try {
+      status("pkStatus", "Follow your device's prompt...");
+      const { challenge_id, options } = await call(svc() + "/registration/options", { method: "POST", auth: true });
+      log("Registration options (PasskeyHub checked the app token)", { rp: options.rp, user: options.user });
+      const credential = await startRegistration(options);
+      const res = await call(svc() + "/registration/verify", {
+        method: "POST", auth: true, body: { challenge_id, credential, friendly_name: "Test console - " + navigator.platform },
+      });
+      log("Passkey created", res.credential);
+      status("pkStatus", "Passkey created.", "ok");
+      $("btnList").click();
+    } catch (e) { status("pkStatus", "Could not create a passkey: " + e.message, "bad"); log("Registration failed", e.data || e.message); }
+  });
+
+  $("btnList").addEventListener("click", async () => {
+    try {
+      const { credentials } = await call(svc() + "/credentials", { auth: true });
+      const tbody = $("credTable").querySelector("tbody");
+      tbody.innerHTML = "";
+      for (const c of credentials) {
+        const tr = document.createElement("tr");
+        for (const v of [c.friendly_name || "Passkey", c.created_at || "", c.last_used_at || "never"]) {
+          const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+        }
+        const td = document.createElement("td");
+        const del = document.createElement("button"); del.className = "secondary"; del.textContent = "Remove";
+        del.addEventListener("click", async () => {
+          try { await call(svc() + "/credentials/" + c.id, { method: "DELETE", auth: true }); log("Passkey removed", c.id); $("btnList").click(); }
+          catch (e) { log("Remove failed", e.data || e.message); }
+        });
+        td.appendChild(del); tr.appendChild(td); tbody.appendChild(tr);
+      }
+      $("credTable").hidden = credentials.length === 0;
+      status("pkStatus", `${credentials.length} passkey(s) for this account.`, credentials.length ? "ok" : "");
+    } catch (e) { log("List failed", e.data || e.message); }
+  });
+
+  $("btnSignIn").addEventListener("click", async () => {
+    try {
+      status("pkStatus", "Choose your passkey...");
+      const { challenge_id, options } = await call(svc() + "/authentication/options", { method: "POST" });
+      const credential = await startAuthentication(options);
+      const res = await call(svc() + "/authentication/verify", { method: "POST", body: { challenge_id, credential } });
+      const claims = decodeJwt(res.result);
+      log("Passkey sign-in OK: signed result for the app's backend", claims);
+      lastResult = res.result;
+      $("btnExchange").disabled = !$("exchangeUrl").value;
+      status("pkStatus", `Signed in with a passkey as ${claims.sub}. Next: exchange the result with the app backend (valid 60 s, once).`, "ok");
+    } catch (e) { status("pkStatus", "Passkey sign-in failed: " + e.message, "bad"); log("Passkey sign-in failed", e.data || e.message); }
+  });
+
+  let lastResult = null;
+  $("btnExchange").addEventListener("click", async () => {
+    try {
+      const data = await call($("exchangeUrl").value, { method: "POST", body: { passkey_result: lastResult } });
+      log("App backend exchange OK: these are the app's own tokens", data);
+      status("pkStatus", "Exchanged: the app backend returned its login response.", "ok");
+    } catch (e) { status("pkStatus", "Exchange failed: " + e.message, "bad"); log("Exchange failed", e.data || e.message); }
+    $("btnExchange").disabled = true;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+.env
+.venv/
+.keys/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+node_modules/
+dist/
+*.tgz
+e2e/*.png
+deploy/secrets/
+deploy/docker-compose.override.yml
