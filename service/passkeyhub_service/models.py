@@ -116,6 +116,80 @@ class PkChallenge(Base):
     consumed_at    = Column(DateTime(timezone=True), nullable=True)
 
 
+class PkLoginClient(Base):
+    """An app that sends its users to the common login page (OpenID Connect client)."""
+    __tablename__ = "pk_login_clients"
+
+    id                        = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    client_id                 = Column(String(64), unique=True, nullable=False)
+    name                      = Column(String(255), nullable=False)
+    client_secret_hash        = Column(String(64), nullable=False)
+    redirect_uris             = Column(ARRAY(Text), nullable=False)
+    post_logout_redirect_uris = Column(ARRAY(Text), nullable=False, default=list)
+    is_active                 = Column(Boolean, nullable=False, default=True)
+    created_at                = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at                = Column(DateTime(timezone=True), nullable=False, server_default=func.now(),
+                                       onupdate=func.now())
+
+
+class PkLoginLink(Base):
+    """Which account a person (a pk_users row of the login application) is in one app."""
+    __tablename__ = "pk_login_links"
+    __table_args__ = (
+        UniqueConstraint("client_id", "app_user_id", name="uq_pk_login_links_client_app_user"),
+        UniqueConstraint("client_id", "person_id", name="uq_pk_login_links_client_person"),
+    )
+
+    id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    person_id   = Column(UUID(as_uuid=True), ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False)
+    client_id   = Column(UUID(as_uuid=True), ForeignKey("pk_login_clients.id", ondelete="CASCADE"), nullable=False)
+    app_user_id = Column(String(255), nullable=False)
+    created_at  = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PkLoginTicket(Base):
+    __tablename__ = "pk_login_tickets"
+
+    id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ticket_hash  = Column(String(64), unique=True, nullable=False)
+    client_id    = Column(UUID(as_uuid=True), ForeignKey("pk_login_clients.id", ondelete="CASCADE"), nullable=False)
+    app_user_id  = Column(String(255), nullable=False)
+    username     = Column(String(255), nullable=False)
+    display_name = Column(String(255), nullable=False)
+    created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at   = Column(DateTime(timezone=True), nullable=False)
+    consumed_at  = Column(DateTime(timezone=True), nullable=True)
+
+
+class PkLoginCode(Base):
+    __tablename__ = "pk_login_codes"
+
+    id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    code_hash      = Column(String(64), unique=True, nullable=False)
+    client_id      = Column(UUID(as_uuid=True), ForeignKey("pk_login_clients.id", ondelete="CASCADE"), nullable=False)
+    person_id      = Column(UUID(as_uuid=True), ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False)
+    app_user_id    = Column(String(255), nullable=False)
+    redirect_uri   = Column(Text, nullable=False)
+    code_challenge = Column(String(128), nullable=False)
+    nonce          = Column(String(255), nullable=True)
+    auth_time      = Column(DateTime(timezone=True), nullable=False)
+    created_at     = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at     = Column(DateTime(timezone=True), nullable=False)
+    consumed_at    = Column(DateTime(timezone=True), nullable=True)
+
+
+class PkLoginSession(Base):
+    __tablename__ = "pk_login_sessions"
+
+    id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_hash = Column(String(64), unique=True, nullable=False)
+    person_id    = Column(UUID(as_uuid=True), ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False)
+    auth_time    = Column(DateTime(timezone=True), nullable=False)
+    created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at   = Column(DateTime(timezone=True), nullable=False)
+    revoked_at   = Column(DateTime(timezone=True), nullable=True)
+
+
 class PkAuditEvent(Base):
     __tablename__ = "pk_audit_events"
     __table_args__ = (Index("ix_pk_audit_events_app_created", "application_id", "created_at"),)

@@ -29,3 +29,19 @@ RESULT_TTL_SECONDS = int(os.getenv("PASSKEYHUB_RESULT_TTL_SECONDS", "60"))
 
 # Timeout for calling an application's token-introspection URL.
 INTROSPECTION_TIMEOUT_SECONDS = float(os.getenv("PASSKEYHUB_INTROSPECTION_TIMEOUT_SECONDS", "5"))
+
+# ── Common login page (OpenID Connect provider, see login.py) ───────────────
+# The pk_applications row whose passkeys the common login page uses. Its rp_id
+# is the login page's own domain, so one passkey serves every connected app.
+LOGIN_APP_KEY = os.getenv("PASSKEYHUB_LOGIN_APP_KEY", "fanam-login")
+# How long the login page remembers a signed-in person (single sign-on).
+LOGIN_SESSION_SECONDS = int(os.getenv("PASSKEYHUB_LOGIN_SESSION_SECONDS", str(8 * 3600)))
+LOGIN_COOKIE_NAME = os.getenv("PASSKEYHUB_LOGIN_COOKIE_NAME", "pkh_login_session")
+# One-time codes the login page hands back to an app, add-a-passkey tickets an
+# app's backend asks for, and the signed request the login page carries.
+LOGIN_CODE_TTL_SECONDS = int(os.getenv("PASSKEYHUB_LOGIN_CODE_TTL_SECONDS", "60"))
+LOGIN_TICKET_TTL_SECONDS = int(os.getenv("PASSKEYHUB_LOGIN_TICKET_TTL_SECONDS", "300"))
+LOGIN_REQUEST_TTL_SECONDS = int(os.getenv("PASSKEYHUB_LOGIN_REQUEST_TTL_SECONDS", "600"))
+ID_TOKEN_TTL_SECONDS = int(os.getenv("PASSKEYHUB_ID_TOKEN_TTL_SECONDS", "300"))
+# Name shown on the login page.
+LOGIN_BRAND_NAME = os.getenv("PASSKEYHUB_LOGIN_BRAND_NAME", "Fanam")

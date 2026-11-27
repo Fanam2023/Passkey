@@ -11,6 +11,10 @@
 #   GET    /.well-known/jwks.json                  public keys for verifying results
 #   GET    /health
 #
+# Common login page (OpenID Connect), see login.py:
+#   GET    /.well-known/openid-configuration, /oidc/authorize, /oidc/logout
+#   POST   /oidc/token, /oidc/link-tickets         app backends
+#
 # Run: uvicorn passkeyhub_service.api:app --port 8100
 
 from typing import Any, Optional
@@ -25,6 +29,7 @@ from passkeyhub_service.core import PasskeyError, PasskeyService
 from passkeyhub_service.cors import per_app_cors
 from passkeyhub_service.db import get_db
 from passkeyhub_service.identity import resolve_app_user
+from passkeyhub_service.login import OAuthError, oauth_error_handler, router as login_router
 from passkeyhub_service.signing import issue_result, jwks
 
 app = FastAPI(
@@ -33,6 +38,8 @@ app = FastAPI(
     description="Passkey (WebAuthn) registration and sign-in for any application.",
 )
 app.middleware("http")(per_app_cors)
+app.include_router(login_router)
+app.add_exception_handler(OAuthError, oauth_error_handler)
 
 
 @app.exception_handler(PasskeyError)

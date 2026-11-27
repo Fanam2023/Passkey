@@ -96,3 +96,73 @@ CREATE TABLE IF NOT EXISTS pk_audit_events (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_pk_audit_events_app_created ON pk_audit_events (application_id, created_at);
+
+-- ── Common login page (OpenID Connect provider) ────────────────────────────
+-- The login page's passkeys live in an ordinary pk_applications row (the
+-- "login application", PASSKEYHUB_LOGIN_APP_KEY). Each of its pk_users rows is
+-- one PERSON; pk_login_links says which account that person is in each app.
+
+-- Apps that send their users to the login page (OpenID Connect clients).
+CREATE TABLE IF NOT EXISTS pk_login_clients (
+    id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id                 VARCHAR(64)  NOT NULL UNIQUE,   -- e.g. 'fanam-pay'
+    name                      VARCHAR(255) NOT NULL,
+    client_secret_hash        VARCHAR(64)  NOT NULL,          -- sha256 hex; the secret itself is shown once
+    redirect_uris             TEXT[]       NOT NULL,          -- exact return addresses allowed
+    post_logout_redirect_uris TEXT[]       NOT NULL DEFAULT '{}',
+    is_active                 BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at                TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at                TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Person <-> the person's account in one app (e.g. 'user:42' in fanam-pay).
+CREATE TABLE IF NOT EXISTS pk_login_links (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    person_id   UUID         NOT NULL REFERENCES pk_users(id) ON DELETE CASCADE,
+    client_id   UUID         NOT NULL REFERENCES pk_login_clients(id) ON DELETE CASCADE,
+    app_user_id VARCHAR(255) NOT NULL,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT uq_pk_login_links_client_app_user UNIQUE (client_id, app_user_id),
+    CONSTRAINT uq_pk_login_links_client_person   UNIQUE (client_id, person_id)
+);
+
+-- One-time "add a passkey" tickets: an app's backend vouches for its signed-in
+-- user, and the login page creates the passkey for that account.
+CREATE TABLE IF NOT EXISTS pk_login_tickets (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_hash  VARCHAR(64)  NOT NULL UNIQUE,
+    client_id    UUID         NOT NULL REFERENCES pk_login_clients(id) ON DELETE CASCADE,
+    app_user_id  VARCHAR(255) NOT NULL,
+    username     VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    expires_at   TIMESTAMPTZ  NOT NULL,
+    consumed_at  TIMESTAMPTZ
+);
+
+-- One-time authorization codes (authorization code flow with PKCE).
+CREATE TABLE IF NOT EXISTS pk_login_codes (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code_hash      VARCHAR(64)  NOT NULL UNIQUE,
+    client_id      UUID         NOT NULL REFERENCES pk_login_clients(id) ON DELETE CASCADE,
+    person_id      UUID         NOT NULL REFERENCES pk_users(id) ON DELETE CASCADE,
+    app_user_id    VARCHAR(255) NOT NULL,
+    redirect_uri   TEXT         NOT NULL,
+    code_challenge VARCHAR(128) NOT NULL,
+    nonce          VARCHAR(255),
+    auth_time      TIMESTAMPTZ  NOT NULL,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    expires_at     TIMESTAMPTZ  NOT NULL,
+    consumed_at    TIMESTAMPTZ
+);
+
+-- The login page's own sign-in session (single sign-on across apps).
+CREATE TABLE IF NOT EXISTS pk_login_sessions (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_hash VARCHAR(64) NOT NULL UNIQUE,
+    person_id    UUID        NOT NULL REFERENCES pk_users(id) ON DELETE CASCADE,
+    auth_time    TIMESTAMPTZ NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at   TIMESTAMPTZ NOT NULL,
+    revoked_at   TIMESTAMPTZ
+);

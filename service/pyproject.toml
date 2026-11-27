@@ -25,4 +25,4 @@ test = ["pytest>=8", "fido2>=1.1"]
 packages = ["passkeyhub_service"]
 
 [tool.setuptools.package-data]
-passkeyhub_service = ["schema.sql"]
+passkeyhub_service = ["schema.sql", "static/*.js"]

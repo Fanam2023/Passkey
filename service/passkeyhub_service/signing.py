@@ -77,6 +77,22 @@ def issue_result(app_key: str, external_user_id: str, attributes: dict, credenti
     return {"result": token, "token_type": RESULT_TYPE, "expires_in": RESULT_TTL_SECONDS}
 
 
+def sign_jwt(claims: dict, typ: str) -> str:
+    """Signs any token PasskeyHub issues (ID tokens, the login page's signed
+    request) with the same key published at /.well-known/jwks.json."""
+    key, kid = _key()
+    return jwt.encode(claims, key, algorithm="ES256", headers={"kid": kid, "typ": typ})
+
+
+def verify_jwt(token: str, typ: str, audience: str) -> dict:
+    """Verifies a token PasskeyHub signed itself. Raises jwt.InvalidTokenError."""
+    key, _ = _key()
+    if jwt.get_unverified_header(token).get("typ") != typ:
+        raise jwt.InvalidTokenError("unexpected token type")
+    return jwt.decode(token, key.public_key(), algorithms=["ES256"], audience=audience, issuer=ISSUER,
+                      options={"require": ["exp", "iat"]})
+
+
 def jwks() -> dict:
     key, kid = _key()
     jwk = jwt.algorithms.ECAlgorithm.to_jwk(key.public_key(), as_dict=True)

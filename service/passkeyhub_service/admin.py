@@ -11,15 +11,24 @@
 #   python -m passkeyhub_service.admin show-app --app-key rovian
 #   python -m passkeyhub_service.admin disable-app --app-key rovian
 #
+# Common login page (login.py):
+#   python -m passkeyhub_service.admin setup-login --rp-id localhost --origin http://localhost:8100
+#   python -m passkeyhub_service.admin register-login-client --client-id fanam-pay --name "Fanam Pay" \
+#       --redirect-uri http://localhost:3000/auth/callback \
+#       --post-logout-redirect-uri "http://localhost:3000/auth/login?local=1"
+#
 # register-app is an upsert: running it again updates the app. Changing --rp-id
 # for an app that already has passkeys makes those passkeys unusable.
 
 import argparse
+import hashlib
+import secrets
 import sys
 
+from passkeyhub_service.config import LOGIN_APP_KEY
 from passkeyhub_service.db import SessionLocal, create_schema
 from passkeyhub_service.identity import template_fields
-from passkeyhub_service.models import PkApplication, PkCredential
+from passkeyhub_service.models import PkApplication, PkCredential, PkLoginClient
 
 TOKEN_MODES = ("introspection", "hs256", "jwks")
 
@@ -134,6 +143,75 @@ def cmd_disable_app(args):
         db.close()
 
 
+# ── Common login page ───────────────────────────────────────────────────────
+
+def cmd_setup_login(args):
+    """Creates or updates the login application: the pk_applications row whose
+    passkeys the common login page uses. Its rp_id is the login page's domain."""
+    create_schema()
+    db = SessionLocal()
+    try:
+        app = _find(db, LOGIN_APP_KEY)
+        created = app is None
+        if created:
+            app = PkApplication(app_key=LOGIN_APP_KEY, token_mode="introspection", user_id_template="{sub}")
+            db.add(app)
+        elif app.rp_id != args.rp_id:
+            in_use = db.query(PkCredential).filter(PkCredential.application_id == app.id,
+                                                   PkCredential.revoked_at.is_(None)).count()
+            if in_use and not args.force:
+                sys.exit(f"The login page has {in_use} passkeys bound to '{app.rp_id}'. Changing the domain makes "
+                         "them unusable. Re-run with --force to do it anyway.")
+        app.name = args.name
+        app.rp_name = args.name
+        app.rp_id = args.rp_id
+        app.allowed_origins = args.origin
+        app.is_active = True
+        db.commit()
+        print(f"{'Created' if created else 'Updated'} the login page '{LOGIN_APP_KEY}': "
+              f"rp_id={app.rp_id}, origins={', '.join(app.allowed_origins)}")
+    finally:
+        db.close()
+
+
+def cmd_register_login_client(args):
+    """Connects an app to the common login page. Prints the client secret once
+    (on creation or with --new-secret); only its hash is stored."""
+    create_schema()
+    db = SessionLocal()
+    try:
+        client = db.query(PkLoginClient).filter(PkLoginClient.client_id == args.client_id).first()
+        created = client is None
+        secret = None
+        if created or args.new_secret:
+            secret = secrets.token_urlsafe(32)
+        if created:
+            client = PkLoginClient(client_id=args.client_id, name=args.name or args.client_id,
+                                   client_secret_hash=hashlib.sha256(secret.encode()).hexdigest(),
+                                   redirect_uris=args.redirect_uri or [])
+            db.add(client)
+        if secret and not created:
+            client.client_secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+        if args.name:
+            client.name = args.name
+        if args.redirect_uri:
+            client.redirect_uris = args.redirect_uri
+        if args.post_logout_redirect_uri:
+            client.post_logout_redirect_uris = args.post_logout_redirect_uri
+        client.is_active = True
+        if not client.redirect_uris:
+            sys.exit("At least one --redirect-uri is required")
+        db.commit()
+        print(f"{'Registered' if created else 'Updated'} login client '{client.client_id}' ({client.name}).")
+        print(f"  redirect_uris             {', '.join(client.redirect_uris)}")
+        print(f"  post_logout_redirect_uris {', '.join(client.post_logout_redirect_uris or []) or '-'}")
+        if secret:
+            print(f"  client_secret             {secret}")
+            print("  Store the secret in the app backend's settings now; it is not shown again.")
+    finally:
+        db.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m passkeyhub_service.admin", description="PasskeyHub admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -166,6 +244,21 @@ def main(argv=None):
     disable = sub.add_parser("disable-app", help="Disable an application")
     disable.add_argument("--app-key", required=True)
     disable.set_defaults(func=cmd_disable_app)
+
+    login = sub.add_parser("setup-login", help="Create or update the common login page's passkey domain")
+    login.add_argument("--rp-id", required=True, help="The login page's domain, e.g. login.fanamdigital.com")
+    login.add_argument("--origin", action="append", required=True, help="The login page's origin")
+    login.add_argument("--name", default="Fanam", help="Name shown in the passkey dialog")
+    login.add_argument("--force", action="store_true", help="Allow changing rp_id when passkeys exist")
+    login.set_defaults(func=cmd_setup_login)
+
+    lc = sub.add_parser("register-login-client", help="Connect an app to the common login page")
+    lc.add_argument("--client-id", required=True, help="e.g. fanam-pay")
+    lc.add_argument("--name", help="Name shown on the login page, e.g. 'Fanam Pay'")
+    lc.add_argument("--redirect-uri", action="append", help="Exact return address; repeat for several")
+    lc.add_argument("--post-logout-redirect-uri", action="append", help="Where sign-out may return to")
+    lc.add_argument("--new-secret", action="store_true", help="Issue a new client secret")
+    lc.set_defaults(func=cmd_register_login_client)
 
     args = parser.parse_args(argv)
     args.func(args)
