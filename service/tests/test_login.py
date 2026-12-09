@@ -25,9 +25,15 @@ from tests.soft_authenticator import SoftAuthenticator
 LOGIN_ORIGIN = "http://localhost:8100"
 CLIENT_ID = "pkh-test-client"
 OTHER_CLIENT_ID = "pkh-test-client-2"
+SSO_CLIENT_ID = "pkh-test-client-sso"
+SSO_CLIENT_ID_2 = "pkh-test-client-sso-2"
+ALL_CLIENTS = [CLIENT_ID, OTHER_CLIENT_ID, SSO_CLIENT_ID, SSO_CLIENT_ID_2]
 CLIENT_SECRET = "client-secret-" + "y" * 24
 REDIRECT_URI = "http://localhost:3000/auth/callback"
 OTHER_REDIRECT_URI = "http://localhost:3001/auth/callback"
+SSO_REDIRECT_URI = "http://localhost:3002/auth/callback"
+SSO_REDIRECT_URI_2 = "http://localhost:3003/auth/callback"
+SSO_LOGOUT_URI = "http://localhost:3002/auth/login"
 LOGOUT_URI = "http://localhost:3000/auth/login?local=1"
 CFG = re.compile(r'<script type="application/json" id="cfg">(.*?)</script>', re.S)
 
@@ -40,7 +46,7 @@ def login_setup():
     secret_hash = hashlib.sha256(CLIENT_SECRET.encode()).hexdigest()
 
     def clean():
-        db.query(PkLoginClient).filter(PkLoginClient.client_id.in_([CLIENT_ID, OTHER_CLIENT_ID])).delete(
+        db.query(PkLoginClient).filter(PkLoginClient.client_id.in_(ALL_CLIENTS)).delete(
             synchronize_session=False)
         db.query(PkApplication).filter(PkApplication.app_key == LOGIN_APP_KEY).delete(synchronize_session=False)
         db.commit()
@@ -53,6 +59,11 @@ def login_setup():
                              redirect_uris=[REDIRECT_URI], post_logout_redirect_uris=[LOGOUT_URI]))
         db.add(PkLoginClient(client_id=OTHER_CLIENT_ID, name="Other App", client_secret_hash=secret_hash,
                              redirect_uris=[OTHER_REDIRECT_URI]))
+        db.add(PkLoginClient(client_id=SSO_CLIENT_ID, name="SSO App", client_secret_hash=secret_hash,
+                             redirect_uris=[SSO_REDIRECT_URI], post_logout_redirect_uris=[SSO_LOGOUT_URI],
+                             single_sign_on=True))
+        db.add(PkLoginClient(client_id=SSO_CLIENT_ID_2, name="SSO App 2", client_secret_hash=secret_hash,
+                             redirect_uris=[SSO_REDIRECT_URI_2], single_sign_on=True))
         db.commit()
         yield
         clean()
@@ -181,17 +192,113 @@ def test_passkey_sign_in_returns_to_the_app_with_state(client):
     assert claims["app_user"] == user
 
 
-def test_signed_in_person_goes_straight_back_single_sign_on(client):
-    user = new_user()
-    enrol(client, SoftAuthenticator(), user)  # leaves the login-page session cookie
+def test_by_default_each_app_signs_in_on_its_own(client):
+    client.cookies.clear()
+    device = SoftAuthenticator()
+    enrol(client, device, new_user())
+    assert not client.cookies.get(LOGIN_COOKIE_NAME)  # the login page remembers nobody
+
+    _, challenge = pkce()
+    sign_in_with_passkey(client, device, challenge)
+    assert not client.cookies.get(LOGIN_COOKIE_NAME)
+    r, _ = authorize(client, challenge)  # signing in again asks for the passkey again
+    assert r.status_code == 200
+    assert page_config(r)["mode"] == "login"
+
+
+def test_single_sign_on_only_between_apps_that_opted_in(client):
+    client.cookies.clear()
+    user, user2, device = new_user(), new_user(), SoftAuthenticator()
+    enrol(client, device, user, client_id=SSO_CLIENT_ID, redirect_uri=SSO_REDIRECT_URI)
     assert client.cookies.get(LOGIN_COOKIE_NAME)
+    # link the same person to the second single-sign-on app
+    _link_existing(client, device, user2, SSO_CLIENT_ID_2, SSO_REDIRECT_URI_2)
 
     verifier, challenge = pkce()
-    r, state = authorize(client, challenge)
-    assert r.status_code == 302
+    r, state = authorize(client, challenge, client_id=SSO_CLIENT_ID_2, redirect_uri=SSO_REDIRECT_URI_2)
+    assert r.status_code == 302  # straight back, no passkey prompt
     location = r.headers["location"]
-    assert location.startswith(REDIRECT_URI) and query(location)["state"] == state
-    assert id_claims(client, exchange(client, location, verifier).json()["id_token"])["app_user"] == user
+    assert query(location)["state"] == state
+    claims = id_claims(client, exchange(client, location, verifier, redirect_uri=SSO_REDIRECT_URI_2,
+                                        client_id=SSO_CLIENT_ID_2).json()["id_token"], audience=SSO_CLIENT_ID_2)
+    assert claims["app_user"] == user2
+
+    # an app without single sign-on still asks, even with the session present
+    r, _ = authorize(client, challenge)
+    assert r.status_code == 200
+
+
+def _link_existing(client, device, app_user_id, client_id, redirect_uri):
+    verifier, challenge = pkce()
+    ticket = ticket_for(client, app_user_id, client_id)
+    r, _ = authorize(client, challenge, client_id=client_id, redirect_uri=redirect_uri, prompt="create",
+                     link_ticket=ticket)
+    cfg = page_config(r)
+    body = client.post("/oidc/link/options", json={"req": cfg["req"]}).json()
+    assertion = device.get(body["options"], LOGIN_ORIGIN)
+    r = client.post("/oidc/link/verify", json={"req": cfg["req"], "challenge_id": body["challenge_id"],
+                                               "credential": assertion})
+    return r, verifier
+
+
+def test_existing_passkey_links_a_second_app_without_a_new_passkey(client):
+    client.cookies.clear()
+    device = SoftAuthenticator()
+    enrol(client, device, new_user())  # passkey made in the first app
+    other_user = new_user()
+    r, verifier = _link_existing(client, device, other_user, OTHER_CLIENT_ID, OTHER_REDIRECT_URI)
+    assert r.status_code == 200, r.text
+    claims = id_claims(client, exchange(client, r.json()["redirect"], verifier, redirect_uri=OTHER_REDIRECT_URI,
+                                        client_id=OTHER_CLIENT_ID).json()["id_token"], audience=OTHER_CLIENT_ID)
+    assert claims["app_user"] == other_user
+
+    # from now on the same passkey signs in to the second app
+    _, challenge = pkce()
+    body, _ = sign_in_with_passkey(client, device, challenge, client_id=OTHER_CLIENT_ID,
+                                   redirect_uri=OTHER_REDIRECT_URI)
+    assert body["linked"] is True
+
+
+def test_one_account_per_person_per_app(client):
+    client.cookies.clear()
+    device, user = SoftAuthenticator(), new_user()
+    enrol(client, device, user)
+    # the same passkey can't be linked to a second account in the same app
+    r, _ = _link_existing(client, device, new_user(), CLIENT_ID, REDIRECT_URI)
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "person_linked_elsewhere"
+    # and an account already linked to someone else can't be taken over with another passkey
+    other_device = SoftAuthenticator()
+    enrol(client, other_device, new_user(), client_id=OTHER_CLIENT_ID, redirect_uri=OTHER_REDIRECT_URI)
+    r, _ = _link_existing(client, other_device, user, CLIENT_ID, REDIRECT_URI)
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "account_linked_elsewhere"
+
+
+def test_my_passkeys_page(client):
+    client.cookies.clear()
+    device = SoftAuthenticator()
+    enrol(client, device, new_user())
+    headers = {"X-PKH-Account": "1"}
+    assert client.get("/account/api/me", headers=headers).status_code == 401
+    assert client.post("/account/signin/options").status_code == 403  # header required
+
+    body = client.post("/account/signin/options", headers=headers).json()
+    assertion = device.get(body["options"], LOGIN_ORIGIN)
+    r = client.post("/account/signin/verify", headers=headers,
+                    json={"challenge_id": body["challenge_id"], "credential": assertion})
+    assert r.status_code == 200, r.text
+    me = client.get("/account/api/me", headers=headers).json()
+    assert me["apps"] == ["Test App"]
+    assert len(me["passkeys"]) == 1
+    pk = me["passkeys"][0]["id"]
+
+    assert client.patch(f"/account/api/passkeys/{pk}", headers=headers,
+                        json={"friendly_name": "Work laptop"}).json()["friendly_name"] == "Work laptop"
+    assert client.delete(f"/account/api/passkeys/{pk}", headers=headers).status_code == 200
+    assert client.get("/account/api/me", headers=headers).json()["passkeys"] == []
+    assert client.post("/account/signout", headers=headers).status_code == 200
+    assert client.get("/account/api/me", headers=headers).status_code == 401
 
 
 def test_code_works_once(client):
@@ -262,14 +369,21 @@ def test_passkey_of_a_person_not_linked_to_this_app(client):
     assert query(body["redirect"])["error_description"] == "account_not_linked"
 
 
-def test_logout_ends_the_session(client):
-    enrol(client, SoftAuthenticator(), new_user())
+def test_logout_ends_a_single_sign_on_session(client):
+    client.cookies.clear()
+    enrol(client, SoftAuthenticator(), new_user(), client_id=SSO_CLIENT_ID, redirect_uri=SSO_REDIRECT_URI)
+    r = client.get("/oidc/logout", params={"client_id": SSO_CLIENT_ID, "post_logout_redirect_uri": SSO_LOGOUT_URI},
+                   follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"].startswith(SSO_LOGOUT_URI)
+    _, challenge = pkce()
+    r, _ = authorize(client, challenge, client_id=SSO_CLIENT_ID, redirect_uri=SSO_REDIRECT_URI)
+    assert r.status_code == 200 and page_config(r)["mode"] == "login"
+
+
+def test_logout_of_an_app_without_single_sign_on_just_returns(client):
     r = client.get("/oidc/logout", params={"client_id": CLIENT_ID, "post_logout_redirect_uri": LOGOUT_URI},
                    follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"].startswith(LOGOUT_URI)
-    _, challenge = pkce()
-    r, _ = authorize(client, challenge)
-    assert r.status_code == 200 and page_config(r)["mode"] == "login"
 
 
 def test_login_page_cannot_be_framed(client):

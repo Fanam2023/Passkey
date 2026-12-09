@@ -198,6 +198,10 @@ def cmd_register_login_client(args):
             client.redirect_uris = args.redirect_uri
         if args.post_logout_redirect_uri:
             client.post_logout_redirect_uris = args.post_logout_redirect_uri
+        if args.single_sign_on is not None:
+            client.single_sign_on = args.single_sign_on
+        elif created:
+            client.single_sign_on = False
         client.is_active = True
         if not client.redirect_uris:
             sys.exit("At least one --redirect-uri is required")
@@ -205,6 +209,7 @@ def cmd_register_login_client(args):
         print(f"{'Registered' if created else 'Updated'} login client '{client.client_id}' ({client.name}).")
         print(f"  redirect_uris             {', '.join(client.redirect_uris)}")
         print(f"  post_logout_redirect_uris {', '.join(client.post_logout_redirect_uris or []) or '-'}")
+        print(f"  single_sign_on            {'on' if client.single_sign_on else 'off (each app signs in on its own)'}")
         if secret:
             print(f"  client_secret             {secret}")
             print("  Store the secret in the app backend's settings now; it is not shown again.")
@@ -258,6 +263,8 @@ def main(argv=None):
     lc.add_argument("--redirect-uri", action="append", help="Exact return address; repeat for several")
     lc.add_argument("--post-logout-redirect-uri", action="append", help="Where sign-out may return to")
     lc.add_argument("--new-secret", action="store_true", help="Issue a new client secret")
+    lc.add_argument("--single-sign-on", action=argparse.BooleanOptionalAction, default=None,
+                    help="Share a remembered sign-in with other single-sign-on apps (default: off)")
     lc.set_defaults(func=cmd_register_login_client)
 
     args = parser.parse_args(argv)

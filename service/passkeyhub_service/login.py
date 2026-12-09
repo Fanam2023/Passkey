@@ -10,8 +10,13 @@
 #   POST /oidc/token                         app backend: one-time code -> ID token
 #   POST /oidc/link-tickets                  app backend: "add a passkey" ticket for its signed-in user
 #   GET  /oidc/logout                        end the login page's session
-#   POST /oidc/passkey/{options,verify}      called by the login page itself
-#   POST /oidc/enrol/{options,verify}        called by the login page itself
+#   POST /oidc/passkey/{options,verify}      called by the login page itself: sign in
+#   POST /oidc/enrol/{options,verify}        ... create a passkey for the ticket's account
+#   POST /oidc/link/{options,verify}         ... link the ticket's account to an existing passkey
+#
+# Each app signs in on its own by default: the login page remembers nobody, so
+# opening another app asks for the passkey again, and an app's Log Out affects
+# only that app. Apps with single_sign_on = TRUE share a remembered sign-in.
 #
 # People: each pk_users row of the login application (LOGIN_APP_KEY) is one
 # person; pk_login_links records which account the person is in each app. A
@@ -149,27 +154,38 @@ def _client_for_request(db: Session, req: dict) -> PkLoginClient:
     return client
 
 
-def _active_session(db: Session, request: Request) -> Optional[PkLoginSession]:
-    raw = request.cookies.get(LOGIN_COOKIE_NAME)
+def active_session(db: Session, request: Request, cookie: str = LOGIN_COOKIE_NAME,
+                   purpose: str = "sso") -> Optional[PkLoginSession]:
+    raw = request.cookies.get(cookie)
     if not raw:
         return None
     return db.query(PkLoginSession).filter(
         PkLoginSession.session_hash == _hash(raw),
+        PkLoginSession.purpose == purpose,
         PkLoginSession.revoked_at.is_(None),
         PkLoginSession.expires_at > func.now(),
     ).first()
 
 
-def _start_session(db: Session, person_id: uuid.UUID, auth_time: datetime) -> str:
+def start_session(db: Session, person_id: uuid.UUID, auth_time: datetime, purpose: str = "sso",
+                  seconds: int = LOGIN_SESSION_SECONDS) -> str:
     raw = secrets.token_urlsafe(32)
-    db.add(PkLoginSession(session_hash=_hash(raw), person_id=person_id, auth_time=auth_time,
-                          expires_at=auth_time + timedelta(seconds=LOGIN_SESSION_SECONDS)))
+    db.add(PkLoginSession(session_hash=_hash(raw), person_id=person_id, auth_time=auth_time, purpose=purpose,
+                          expires_at=auth_time + timedelta(seconds=seconds)))
     return raw
 
 
-def _set_session_cookie(response: Response, raw: str) -> None:
-    response.set_cookie(LOGIN_COOKIE_NAME, raw, max_age=LOGIN_SESSION_SECONDS, path="/", httponly=True,
-                        secure=ISSUER.startswith("https://"), samesite="lax")
+def _remember_for_sso(db: Session, client: PkLoginClient, person_id: uuid.UUID,
+                      auth_time: datetime) -> Optional[str]:
+    """A cross-app session only for apps that opted in to single sign-on.
+    By default each app signs in on its own and the login page remembers nobody."""
+    return start_session(db, person_id, auth_time) if client.single_sign_on else None
+
+
+def _set_session_cookie(response: Response, raw: Optional[str]) -> None:
+    if raw:
+        response.set_cookie(LOGIN_COOKIE_NAME, raw, max_age=LOGIN_SESSION_SECONDS, path="/", httponly=True,
+                            secure=ISSUER.startswith("https://"), samesite="lax")
 
 
 def _link(db: Session, client: PkLoginClient, person_id: uuid.UUID) -> Optional[PkLoginLink]:
@@ -193,6 +209,10 @@ def _issue_code(db: Session, client: PkLoginClient, person_id: uuid.UUID, app_us
 def _error_back(req: dict, error: str, description: str) -> str:
     return _with_params(req["redirect_uri"], {"error": error, "error_description": description,
                                               "state": req.get("state"), "iss": ISSUER})
+
+
+def _ticket_expired() -> PasskeyError:
+    return PasskeyError("ticket_expired", "This link has expired. Go back to the app and try again.", 400)
 
 
 def _valid_ticket(db: Session, client: PkLoginClient, *, raw: Optional[str] = None,
@@ -285,7 +305,7 @@ def authorize(request: Request, db: Session = Depends(get_db),
     prompts = set((prompt or "").split())
     use_app_login = _error_back(req, "access_denied", "use_app_login")
 
-    if "create" in prompts:  # add a passkey for the app's signed-in user
+    if "create" in prompts:  # set up passkey sign-in for the app's signed-in user
         ticket = _valid_ticket(db, client, raw=link_ticket)
         if not ticket:
             return RedirectResponse(_error_back(req, "invalid_request", "ticket_expired"), 302)
@@ -293,7 +313,8 @@ def authorize(request: Request, db: Session = Depends(get_db),
                            client.name, cancel_url=_error_back(req, "access_denied", "cancelled"),
                            display_name=ticket.display_name)
 
-    session = None if "login" in prompts else _active_session(db, request)
+    # Single sign-on only for apps that opted in; otherwise always ask for the passkey.
+    session = active_session(db, request) if client.single_sign_on and "login" not in prompts else None
     if session:
         link = _link(db, client, session.person_id)
         if link:  # single sign-on: straight back to the app
@@ -333,7 +354,7 @@ def signin_verify(body: PageCredential, request: Request, db: Session = Depends(
     person = service._find_user(signed_in.external_user_id)
 
     now = _now()
-    session_raw = _start_session(db, person.id, now)
+    session_raw = _remember_for_sso(db, client, person.id, now)
     link = _link(db, client, person.id)
     if link:
         url = _issue_code(db, client, person.id, link.app_user_id, req, now)
@@ -352,7 +373,7 @@ def enrol_options(body: PageRequest, db: Session = Depends(get_db)):
     client = _client_for_request(db, req)
     ticket = _valid_ticket(db, client, ticket_id=req.get("ticket"))
     if not ticket:
-        raise PasskeyError("ticket_expired", "This link has expired. Go back to the app and try again.", 400)
+        raise _ticket_expired()
     service = _login_service(db)
     person = _person_for_ticket(db, service, client, ticket)
     return service.begin_registration(person.external_user_id, ticket.username, ticket.display_name, {})
@@ -364,7 +385,7 @@ def enrol_verify(body: PageCredential, request: Request, db: Session = Depends(g
     client = _client_for_request(db, req)
     ticket = _valid_ticket(db, client, ticket_id=req.get("ticket"))
     if not ticket:
-        raise PasskeyError("ticket_expired", "This link has expired. Go back to the app and try again.", 400)
+        raise _ticket_expired()
     link = db.query(PkLoginLink).filter(
         PkLoginLink.client_id == client.id, PkLoginLink.app_user_id == ticket.app_user_id
     ).first()
@@ -377,11 +398,64 @@ def enrol_verify(body: PageCredential, request: Request, db: Session = Depends(g
                                              body.friendly_name, **_client_info(request))
     ticket.consumed_at = func.now()
     now = _now()
-    session_raw = _start_session(db, person.id, now)
+    session_raw = _remember_for_sso(db, client, person.id, now)
     url = _issue_code(db, client, person.id, ticket.app_user_id, req, now)
     db.commit()
 
     response = JSONResponse({"redirect": url, "credential": credential})
+    _set_session_cookie(response, session_raw)
+    return response
+
+
+@router.post("/oidc/link/options")
+def link_options(body: PageRequest, db: Session = Depends(get_db)):
+    """"I already have a Fanam passkey": sign in with it to link this app account."""
+    req = _read_request(body.req, "create")
+    client = _client_for_request(db, req)
+    if not _valid_ticket(db, client, ticket_id=req.get("ticket")):
+        raise _ticket_expired()
+    return _login_service(db).begin_authentication()
+
+
+@router.post("/oidc/link/verify")
+def link_verify(body: PageCredential, request: Request, db: Session = Depends(get_db)):
+    """Links the app account named in the ticket to the person whose existing
+    passkey was just used. One account per person per app, both ways."""
+    req = _read_request(body.req, "create")
+    client = _client_for_request(db, req)
+    ticket = _valid_ticket(db, client, ticket_id=req.get("ticket"))
+    if not ticket:
+        raise _ticket_expired()
+
+    service = _login_service(db)
+    signed_in = service.finish_authentication(body.challenge_id, body.credential, **_client_info(request))
+    person = service._find_user(signed_in.external_user_id)
+
+    account_link = db.query(PkLoginLink).filter(
+        PkLoginLink.client_id == client.id, PkLoginLink.app_user_id == ticket.app_user_id
+    ).first()
+    person_link = _link(db, client, person.id)
+    if account_link and account_link.person_id != person.id:
+        raise PasskeyError("account_linked_elsewhere",
+                           f"This {client.name} account already uses a different passkey owner. "
+                           "Create a new passkey on this device instead.", 409)
+    if person_link and person_link.app_user_id != ticket.app_user_id:
+        raise PasskeyError("person_linked_elsewhere",
+                           f"Your passkey is already linked to a different {client.name} account.", 409)
+    if not account_link:
+        db.add(PkLoginLink(person_id=person.id, client_id=client.id, app_user_id=ticket.app_user_id))
+
+    ticket.consumed_at = func.now()
+    now = _now()
+    session_raw = _remember_for_sso(db, client, person.id, now)
+    url = _issue_code(db, client, person.id, ticket.app_user_id, req, now)
+    try:
+        db.commit()
+    except IntegrityError:  # linked by another tab a moment ago
+        db.rollback()
+        raise PasskeyError("account_linked_elsewhere", "This account was just linked. Try signing in.", 409)
+
+    response = JSONResponse({"redirect": url, "linked": True})
     _set_session_cookie(response, session_raw)
     return response
 
@@ -468,7 +542,9 @@ def create_ticket(body: TicketRequest, request: Request, db: Session = Depends(g
 @router.get("/oidc/logout")
 def logout(request: Request, db: Session = Depends(get_db), client_id: str = "",
            post_logout_redirect_uri: str = "", state: str = ""):
-    session = _active_session(db, request)
+    # Ends only a single sign-on session (apps that opted in). An app without single
+    # sign-on has nothing here to end: its own Log Out already signed it out alone.
+    session = active_session(db, request)
     if session:
         session.revoked_at = func.now()
         db.commit()

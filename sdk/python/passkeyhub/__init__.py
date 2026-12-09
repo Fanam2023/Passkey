@@ -1,18 +1,26 @@
 """PasskeyHub backend SDK.
 
-After a passkey sign-in, PasskeyHub gives the browser a short-lived signed
-result. The browser sends it to your backend; verify it here and then run
-your own login for that user:
+Common Fanam login page (recommended): the login page signs the person in
+with their passkey and returns a one-time code; swap it for the account in
+your app, then run your own login:
+
+    from passkeyhub import FanamLoginClient, FanamLoginError
+
+    login = FanamLoginClient(issuer="https://login.example.com", client_id="my-app", client_secret=SECRET)
+    user = login.exchange_code(code, code_verifier, redirect_uri)   # raises FanamLoginError
+    user.app_user_id                                                # e.g. "business:42"
+
+Per-app passkeys (earlier integrations): after a passkey sign-in, PasskeyHub
+gives the browser a short-lived signed result; verify it here:
 
     from passkeyhub import PasskeyHubVerifier, PasskeyResultError
 
     verifier = PasskeyHubVerifier(issuer="https://passkeyhub.example.com", app_key="my-app")
-
     user = verifier.verify(passkey_result)       # raises PasskeyResultError if invalid
     user.external_user_id                         # e.g. "42" or "student:a@b.com"
-    user.attributes                               # the claims your user_id_template used
 """
 
+from passkeyhub.login import FanamLoginClient, FanamLoginError, FanamLoginUser
 from passkeyhub.verifier import (
     InMemoryReplayCache,
     PasskeyHubVerifier,
@@ -20,5 +28,8 @@ from passkeyhub.verifier import (
     VerifiedPasskeyUser,
 )
 
-__all__ = ["InMemoryReplayCache", "PasskeyHubVerifier", "PasskeyResultError", "VerifiedPasskeyUser"]
-__version__ = "1.0.0"
+__all__ = [
+    "FanamLoginClient", "FanamLoginError", "FanamLoginUser",
+    "InMemoryReplayCache", "PasskeyHubVerifier", "PasskeyResultError", "VerifiedPasskeyUser",
+]
+__version__ = "1.1.0"

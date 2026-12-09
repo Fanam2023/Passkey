@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "passkeyhub"
-version = "1.0.0"
-description = "PasskeyHub backend SDK: verify passkey sign-in results and log the user in"
+version = "1.1.0"
+description = "PasskeyHub backend SDK: common Fanam login page sign-in, and passkey result verification"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["PyJWT[crypto]>=2.8"]

@@ -28,6 +28,7 @@ from passkeyhub_service import __version__
 from passkeyhub_service.core import PasskeyError, PasskeyService
 from passkeyhub_service.cors import per_app_cors
 from passkeyhub_service.db import get_db
+from passkeyhub_service.account import router as account_router
 from passkeyhub_service.identity import resolve_app_user
 from passkeyhub_service.login import OAuthError, oauth_error_handler, router as login_router
 from passkeyhub_service.signing import issue_result, jwks
@@ -39,6 +40,7 @@ app = FastAPI(
 )
 app.middleware("http")(per_app_cors)
 app.include_router(login_router)
+app.include_router(account_router)
 app.add_exception_handler(OAuthError, oauth_error_handler)
 
 

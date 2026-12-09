@@ -45,3 +45,6 @@ LOGIN_REQUEST_TTL_SECONDS = int(os.getenv("PASSKEYHUB_LOGIN_REQUEST_TTL_SECONDS"
 ID_TOKEN_TTL_SECONDS = int(os.getenv("PASSKEYHUB_ID_TOKEN_TTL_SECONDS", "300"))
 # Name shown on the login page.
 LOGIN_BRAND_NAME = os.getenv("PASSKEYHUB_LOGIN_BRAND_NAME", "Fanam")
+# "My passkeys" page (/account): a short sign-in of its own, separate from any app.
+ACCOUNT_COOKIE_NAME = os.getenv("PASSKEYHUB_ACCOUNT_COOKIE_NAME", "pkh_account_session")
+ACCOUNT_SESSION_SECONDS = int(os.getenv("PASSKEYHUB_ACCOUNT_SESSION_SECONDS", "900"))

@@ -10,6 +10,9 @@ export { Passkey } from "./Passkey.jsx";
 // Hook
 export { usePasskey } from "./usePasskey.js";
 
+// Common Fanam login page (one passkey for every Fanam app)
+export { createFanamLogin, safeReturnTo } from "./fanamLogin.js";
+
 // Framework-agnostic client + helpers
 export { createPasskeyClient } from "./client.js";
 export { PasskeyError, PasskeyErrorCode } from "./errors.js";

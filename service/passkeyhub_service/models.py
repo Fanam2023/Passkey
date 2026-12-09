@@ -126,6 +126,7 @@ class PkLoginClient(Base):
     client_secret_hash        = Column(String(64), nullable=False)
     redirect_uris             = Column(ARRAY(Text), nullable=False)
     post_logout_redirect_uris = Column(ARRAY(Text), nullable=False, default=list)
+    single_sign_on            = Column(Boolean, nullable=False, default=False)
     is_active                 = Column(Boolean, nullable=False, default=True)
     created_at                = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at                = Column(DateTime(timezone=True), nullable=False, server_default=func.now(),
@@ -184,6 +185,7 @@ class PkLoginSession(Base):
     id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_hash = Column(String(64), unique=True, nullable=False)
     person_id    = Column(UUID(as_uuid=True), ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False)
+    purpose      = Column(String(16), nullable=False, default="sso")  # sso / account
     auth_time    = Column(DateTime(timezone=True), nullable=False)
     created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     expires_at   = Column(DateTime(timezone=True), nullable=False)

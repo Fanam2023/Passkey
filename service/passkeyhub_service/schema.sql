@@ -156,7 +156,10 @@ CREATE TABLE IF NOT EXISTS pk_login_codes (
     consumed_at    TIMESTAMPTZ
 );
 
--- The login page's own sign-in session (single sign-on across apps).
+-- The login page's own sign-in sessions:
+--   purpose 'sso'      remembers a person across apps, used ONLY by apps with
+--                      single_sign_on = TRUE (off by default: each app signs in on its own)
+--   purpose 'account'  the short sign-in of the "My passkeys" page (/account)
 CREATE TABLE IF NOT EXISTS pk_login_sessions (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_hash VARCHAR(64) NOT NULL UNIQUE,
@@ -166,3 +169,8 @@ CREATE TABLE IF NOT EXISTS pk_login_sessions (
     expires_at   TIMESTAMPTZ NOT NULL,
     revoked_at   TIMESTAMPTZ
 );
+ALTER TABLE pk_login_sessions ADD COLUMN IF NOT EXISTS purpose VARCHAR(16) NOT NULL DEFAULT 'sso';
+
+-- Single sign-on is opt-in per app: FALSE means the login page always asks for
+-- the passkey for this app, and signing in or out here never affects other apps.
+ALTER TABLE pk_login_clients ADD COLUMN IF NOT EXISTS single_sign_on BOOLEAN NOT NULL DEFAULT FALSE;
