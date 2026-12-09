@@ -14,6 +14,41 @@ This is a private package. Your app needs an `.npmrc` with read access:
 //registry.npmjs.org/:_authToken=${NPM_TOKEN}
 ```
 
+## Common Fanam login page (recommended)
+
+One passkey for every Fanam app. Each app sends its users to the common login
+page and gets them back with a one-time code; your backend swaps the code for
+its own tokens (Python: `passkeyhub.FanamLoginClient`). Each app signs in and
+out on its own. No React needed for this part.
+
+```js
+import { createFanamLogin } from "@fanam/passkeyhub";
+
+const login = createFanamLogin({
+  loginUrl: "https://login.example.com",
+  clientId: "my-app",
+  redirectUri: window.location.origin + "/auth/callback",
+});
+
+login.signIn({ returnTo: "/dashboard" });               // "Sign in with a passkey"
+login.setUpPasskey({ ticket, returnTo: "/settings" });  // signed-in user; ticket from your backend
+login.manageUrl();                                       // the "My passkeys" page
+
+// On /auth/callback:
+const r = login.readCallback();
+if (r.error) {
+  // r.reason: use_app_login | account_not_linked | cancelled | ticket_expired | ...
+} else {
+  await fetch("/api/auth/sso/exchange", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: r.code, code_verifier: r.codeVerifier, redirect_uri: r.redirectUri }),
+  });
+  // then open r.returnTo
+}
+```
+
+The sections below are the earlier per-app passkey components.
+
 ## Set up once
 
 ```jsx
