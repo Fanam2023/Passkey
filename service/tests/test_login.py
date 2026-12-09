@@ -267,12 +267,27 @@ def test_one_account_per_person_per_app(client):
     r, _ = _link_existing(client, device, new_user(), CLIENT_ID, REDIRECT_URI)
     assert r.status_code == 409
     assert r.json()["detail"]["code"] == "person_linked_elsewhere"
-    # and an account already linked to someone else can't be taken over with another passkey
-    other_device = SoftAuthenticator()
-    enrol(client, other_device, new_user(), client_id=OTHER_CLIENT_ID, redirect_uri=OTHER_REDIRECT_URI)
-    r, _ = _link_existing(client, other_device, user, CLIENT_ID, REDIRECT_URI)
-    assert r.status_code == 409
-    assert r.json()["detail"]["code"] == "account_linked_elsewhere"
+
+
+def test_signed_in_account_moves_to_the_passkey_the_person_now_uses(client):
+    # The account was set up with a passkey on one device (person A). Later the person made a passkey in
+    # another app on another device (person B), signs in to the first app and chooses
+    # "I already have a Fanam passkey": the account moves to person B.
+    client.cookies.clear()
+    old_device, user = SoftAuthenticator(), new_user()
+    enrol(client, old_device, user)
+    new_device = SoftAuthenticator()
+    enrol(client, new_device, new_user(), client_id=OTHER_CLIENT_ID, redirect_uri=OTHER_REDIRECT_URI)
+
+    r, verifier = _link_existing(client, new_device, user, CLIENT_ID, REDIRECT_URI)
+    assert r.status_code == 200, r.text
+    assert id_claims(client, exchange(client, r.json()["redirect"], verifier).json()["id_token"])["app_user"] == user
+
+    _, challenge = pkce()
+    body, _ = sign_in_with_passkey(client, new_device, challenge)
+    assert body["linked"] is True  # the new passkey signs in to the account
+    body, _ = sign_in_with_passkey(client, old_device, challenge)
+    assert body["linked"] is False  # the earlier owner's passkey no longer does
 
 
 def test_my_passkeys_page(client):

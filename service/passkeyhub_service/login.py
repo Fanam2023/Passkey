@@ -435,14 +435,19 @@ def link_verify(body: PageCredential, request: Request, db: Session = Depends(ge
         PkLoginLink.client_id == client.id, PkLoginLink.app_user_id == ticket.app_user_id
     ).first()
     person_link = _link(db, client, person.id)
-    if account_link and account_link.person_id != person.id:
-        raise PasskeyError("account_linked_elsewhere",
-                           f"This {client.name} account already uses a different passkey owner. "
-                           "Create a new passkey on this device instead.", 409)
     if person_link and person_link.app_user_id != ticket.app_user_id:
         raise PasskeyError("person_linked_elsewhere",
                            f"Your passkey is already linked to a different {client.name} account.", 409)
-    if not account_link:
+    if account_link and account_link.person_id != person.id:
+        # The account was set up earlier with another passkey owner (e.g. a passkey made on another
+        # device before the person had one for every app). The app vouches that its signed-in user owns
+        # this account (ticket) and the passkey proves who they are, so move the account to this passkey.
+        # The earlier owner's passkeys no longer sign in to this account.
+        service._audit("login_link_moved", user_id=person.id, detail={
+            "client_id": client.client_id, "app_user_id": ticket.app_user_id,
+            "from_person": str(account_link.person_id)}, **_client_info(request))
+        account_link.person_id = person.id
+    elif not account_link:
         db.add(PkLoginLink(person_id=person.id, client_id=client.id, app_user_id=ticket.app_user_id))
 
     ticket.consumed_at = func.now()
